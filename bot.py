@@ -217,6 +217,8 @@ OPEN_KEYS = (
     "can_send_other_messages", "can_add_web_page_previews",
 )
 RECONCILE_SECONDS = 300
+# Scheduled lock/unlock posts nothing in the group unless ANNOUNCE_LOCK=1.
+ANNOUNCE_LOCK = os.getenv("ANNOUNCE_LOCK", "0") == "1"
 
 # Reminders: checked every minute, fired a day before and an hour before the event.
 REMINDER_CHECK_SECONDS = 60
@@ -313,12 +315,13 @@ async def reconcile_job(context):
                 await unlock_group(context.bot, chat_id)
             set_phase(chat_id, phase)
             _failing.pop(chat_id, None)
-            try:
-                text = ("🌙 الجروب اتقفل لحد الساعة 8 صباحًا." if phase == "locked"
-                        else "☀️ صباح الخير! الجروب اتفتح.")
-                await context.bot.send_message(chat_id, text)
-            except Exception:
-                log.exception("Could not post announcement in %s", chat_id)
+            if ANNOUNCE_LOCK:
+                try:
+                    text = ("🌙 الجروب اتقفل لحد الساعة 8 صباحًا." if phase == "locked"
+                            else "☀️ صباح الخير! الجروب اتفتح.")
+                    await context.bot.send_message(chat_id, text)
+                except Exception:
+                    log.exception("Could not post announcement in %s", chat_id)
         except Exception as exc:
             log.exception("Scheduled %s failed for %s", phase, chat_id)
             err = f"{type(exc).__name__}: {exc}"
