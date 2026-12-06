@@ -185,6 +185,15 @@ def clear_saved_permissions(chat_id):
         conn.execute("DELETE FROM saved_permissions WHERE chat_id=?", (chat_id,))
 
 
+def unregister_group(chat_id):
+    """Drop a group and everything keyed to it, so no scheduled work touches it."""
+    with connect() as conn:
+        cur = conn.execute("DELETE FROM groups WHERE chat_id=?", (chat_id,))
+        conn.execute("DELETE FROM saved_permissions WHERE chat_id=?", (chat_id,))
+        conn.execute("DELETE FROM group_phase WHERE chat_id=?", (chat_id,))
+        return cur.rowcount > 0
+
+
 
 def get_phase(chat_id):
     with connect() as conn:

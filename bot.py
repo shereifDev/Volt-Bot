@@ -16,7 +16,7 @@ from database import (
     list_committee_names, add_global_reply, delete_global_reply,
     edit_global_reply, list_global_replies, set_reply_enabled,
     get_saved_permissions, save_permissions, clear_saved_permissions,
-    get_phase, set_phase,
+    get_phase, set_phase, unregister_group,
     add_event, list_events, delete_event, mark_event_reminder, prune_events,
     bump_activity, activity_summary, prune_activity,
     activity_points, add_point_adjustment, point_adjustment_totals,
@@ -38,6 +38,97 @@ async def owner_private_only(update):
         await update.effective_message.reply_text("الأمر ده متاح لمدير البوت من الخاص فقط.")
         return False
     return True
+
+
+# Errors that mean the bot is not in the group any more, so its registration is dead.
+_LEFT_MARKERS = (
+    "chat not found",
+    "bot was kicked",
+    "bot is not a member",
+    "not a member of the group chat",
+    "group chat was deleted",
+    "chat_write_forbidden",
+)
+
+
+def _bot_left_group(exc):
+    text = str(exc).lower()
+    return any(marker in text for marker in _LEFT_MARKERS)
+
+
+async def guard_added(update, context):
+    """Only the bot owner may add the bot to a group; anyone else gets an immediate exit."""
+    msg = update.effective_message
+    chat = update.effective_chat
+    if not msg or not chat or not msg.new_chat_members:
+        return
+    if not any(member.id == context.bot.id for member in msg.new_chat_members):
+        return
+    adder = msg.from_user
+    if adder is not None and is_bot_owner(adder.id):
+        await msg.reply_text(
+            "✅ البوت اتضاف بواسطة صاحب البوت.\n"
+            "نفّذ /setup اسم_الكوميتي عشان يتسجل ويشتغل هنا."
+        )
+        return
+    who = f"@{adder.username}" if adder is not None and adder.username else (
+        str(adder.id) if adder is not None else "مجهول")
+    log.info("Leaving %s (%s): added by %s, who is not the bot owner", chat.title, chat.id, who)
+    try:
+        await msg.reply_text("🚫 البوت ده بيتضاف من صاحب البوت بس، فهخرج من الجروب دلوقتي.")
+    except Exception:
+        log.exception("Could not explain the leave in %s", chat.id)
+    unregister_group(chat.id)
+    try:
+        await context.bot.leave_chat(chat.id)
+    except Exception:
+        log.exception("Could not leave %s", chat.id)
+
+
+async def groups_cmd(update, context):
+    """/groups — registered groups and their ids (bot owner, private chat)."""
+    if not await owner_private_only(update):
+        return
+    rows = get_groups_detailed()
+    if not rows:
+        await update.effective_message.reply_text("مفيش جروبات متسجلة.")
+        return
+    lines = ["الجروبات المتسجلة:"]
+    for chat_id, title, committee in rows:
+        extra = f" — {committee}" if committee else ""
+        lines.append(f"• {title or chat_id}{extra}\n  {chat_id}")
+    lines.append("لو عايز تشيل جروب من التسجيل: /forget ID")
+    await update.effective_message.reply_text("\n".join(lines))
+
+
+async def forget_cmd(update, context):
+    """/forget <chat_id> — unregister a group and leave it if the bot is still in it."""
+    if not await owner_private_only(update):
+        return
+    args = context.args or []
+    if not args:
+        await update.effective_message.reply_text("استخدم: /forget ID_الجروب (تشوفه من /groups)")
+        return
+    try:
+        chat_id = int(args[0])
+    except ValueError:
+        await update.effective_message.reply_text("الـ ID لازم يكون رقم.")
+        return
+    existed = unregister_group(chat_id)
+    left = False
+    try:
+        await context.bot.leave_chat(chat_id)
+        left = True
+    except Exception:
+        log.exception("Could not leave %s", chat_id)
+    if existed:
+        await update.effective_message.reply_text(
+            "✅ شلت الجروب من التسجيل." + (" وخارج منه كمان." if left else "")
+        )
+    else:
+        await update.effective_message.reply_text(
+            "الجروب ده مش متسجل." + (" بس خرجت منه." if left else "")
+        )
 
 
 async def group_admin_or_creator(update, context):
@@ -325,9 +416,17 @@ async def reconcile_job(context):
         except Exception as exc:
             log.exception("Scheduled %s failed for %s", phase, chat_id)
             err = f"{type(exc).__name__}: {exc}"
+            title = next((t for c, t, _ in get_groups_detailed() if c == chat_id), chat_id)
+            if _bot_left_group(exc):
+                unregister_group(chat_id)
+                _failing.pop(chat_id, None)
+                await notify_owners(
+                    context.bot,
+                    f"ℹ️ البوت مش موجود في جروب «{title}» ({chat_id})، فشيلته من التسجيل ووقف الجدول فيه."
+                )
+                continue
             if _failing.get(chat_id) != err:
                 _failing[chat_id] = err
-                title = next((t for c, t, _ in get_groups_detailed() if c == chat_id), chat_id)
                 await notify_owners(
                     context.bot,
                     f"⚠️ فشل {'القفل' if phase == 'locked' else 'الفتح'} في جروب «{title}» ({chat_id}).\n"
@@ -1362,6 +1461,10 @@ def main():
                              ("givepoints", givepoints)]:
         app.add_handler(CommandHandler(command, handler))
     app.add_handler(CommandHandler("resetpoints", resetpoints, filters=private))
+    app.add_handler(CommandHandler("groups", groups_cmd, filters=private))
+    app.add_handler(CommandHandler("forget", forget_cmd, filters=private))
+    # Only the bot owner may add the bot to a group; anyone else gets an immediate exit.
+    app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, guard_added))
 
     media_filter = filters.PHOTO | filters.VIDEO | filters.AUDIO | filters.VOICE
     app.add_handler(MessageHandler(private & media_filter, media_reply_upload))
