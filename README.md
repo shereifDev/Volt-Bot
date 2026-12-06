@@ -1,49 +1,34 @@
-# El Nazer Bot v3 — IEEE Al-Azhar
+README — ليدربورد النقط (فوق نسخة التذكيرات والتقرير الأسبوعي)
 
-## What's new in v3
-- Group creator (`creator`) and group administrators (`administrator`) can both use `/setup`, `/lock`, and `/unlock`.
-- Global replies support text, photo, video, audio, and voice.
-- Global replies are managed in the bot's private chat and work in every group containing the bot.
-- Existing v2 SQLite text replies are migrated automatically.
+الملفات: bot.py و database.py بس. مفيش أي تغيير في config.py ولا requirements.txt.
+الخطوات: خد نسخة احتياطية من الداتابيز (اللي تحت /data) → ارفع الملفين على test (شيل .txt) → Restart.
+الجدول الجديد (point_adjust) بيتعمل لوحده أول تشغيل، ومفيش جدول قديم بيتغير أو بيتمسح.
 
-## Configure
-Python 3.10+ recommended.
+الفكرة:
+- كل رسالة في جروب اللجنة = نقطة.
+- بحد أقصى 10 نقط في اليوم للعضو الواحد في الجروب، عشان السبام ميكسبش. تقدر تغيّرها من env: POINTS_DAILY_CAP=15
+- لو النقط متساوية، الأكثر رسايل بيطلع الأول.
+- النقط بتيجي من نفس عدّاد الرسائل اللي بيبني تقرير النشاط، فمفيش عدّ مكرر. الأوامر والرسايل من البوتات مش بتتحسب.
 
-1. Create the bot with @BotFather and turn Group Privacy OFF.
-2. Add the bot to each group as an admin. Grant Restrict Members permission if you want locking.
-3. Create and activate a virtual environment, then install:
-   `pip install -r requirements.txt`
-4. Copy `.env.example` to `.env`.
-5. Set `BOT_TOKEN` and `OWNER_IDS` (your numeric Telegram user ID; multiple IDs separated by commas).
-6. Run `python bot.py`.
+الأوامر:
+1) في الخاص (لك):
+   /top — ترتيب كل اللجان + أحسن الأعضاء (آخر 7 أيام)
+   /top 30 — آخر 30 يوم
+   /top all — من البداية (آخر 60 يوم متاحة، لأن التفاصيل اليومية بتتمسح بعد 60 يوم)
+2) في جروب اللجنة (أي عضو):
+   /top — ليدربورد لجنته + ترتيب اللجان + مركز لجنته (مرة كل دقيقة لكل جروب، عشان ميعملش سبام)
+3) زيادة أو خصم نقط:
+   - الأسهل: في جروب اللجنة، ردّ على رسالة العضو واكتب /givepoints 5   (أو -3 للخصم)
+   - من الخاص: /givepoints 123456789 5 Python   (user_id ثم عدد النقط ثم اسم الكوميتي)
+4) /resetpoints ثم /resetpoints تأكيد — بداية موسم جديد. تقرير النشاط مش بيتأثر، والنقط الجديدة بتتحسب عادي.
 
-## Manage global replies in private chat
-Text:
-`/addreply deadline | آخر موعد للتسليم الخميس`
+الإرسال الأسبوعي:
+- كل أحد 10 الصبح بيتبعت لكل جروب ليدربورده لوحده (فيه أحسن أعضاء اللجنة + ترتيب اللجان).
+- تغيير الميعاد من env: LEADERBOARD_DAY=sun و LEADERBOARD_TIME=11:00
+- عدد اللي بيظهروا في الليستة: LEADERBOARD_TOP_N=10 (الافتراضي 10)
+- عدد أيام الترتيب الافتراضي: LEADERBOARD_DAYS=7
 
-Media:
-- Send a photo, video, audio file, or voice note to the bot in private.
-- Put this in the media caption: `keyword | optional caption`
-- Example: `welcome | أهلاً بيكم في IEEE Al-Azhar`
-- The bot stores Telegram's file_id, not a local file.
-
-Commands:
-- `/editreply old_keyword | new_keyword | new_text_response` (converts that reply to text)
-- `/delreply keyword`
-- `/replies`
-- `/enable keyword`
-- `/disable keyword`
-
-## Group commands
-- `/setup` — register the group and schedule midnight lock / 8 AM unlock.
-- `/lock` — lock now.
-- `/unlock` — unlock now.
-- `/help`
-
-## Notes
-- Only IDs in OWNER_IDS can manage global replies.
-- Group creator and group admins are both accepted for group commands.
-- The bot must be an admin with Restrict Members permission to change group permissions.
-- Test in a test group before broad deployment.
-- Do not share BOT_TOKEN or upload `.env` to GitHub.
-- The scheduler cannot replay missed jobs if the process was offline at the scheduled time.
+ملاحظات:
+- النقط بتبدأ تتحسب من لحظة الرفع، مفيش نقط قديمة.
+- صلّحت كمان خطأ قديم في /replies (كان بيقع وقت عرض الردود المحفوظة).
+- اتجرب على محاكاة تليجرام (110 اختبار: الحد اليومي، الخصم، التصفير، ترتيب اللجان، فشل الإرسال، ومنع غير المالك)، مش على تليجرام الحقيقي. جرب /top في جروب واحد الأول وبعدها سيب الإرسال الأسبوعي يشتغل لوحده.
